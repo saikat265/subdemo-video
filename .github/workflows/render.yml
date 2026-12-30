@@ -1,0 +1,95 @@
+name: Render video
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'remotion.config.ts'
+      - '.github/workflows/render.yml'
+  workflow_dispatch:
+    inputs:
+      hd:
+        description: 'Render at 1080x1920 (slower). Leave unchecked for 720x1280.'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: render-video
+  cancel-in-progress: true
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Install Chromium system libraries
+        run: |
+          sudo apt-get update -qq
+          for p in libnss3 libatk1.0-0 libatk1.0-0t64 libatk-bridge2.0-0 libatk-bridge2.0-0t64 \
+                   libcups2 libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 \
+                   libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2 \
+                   libasound2t64 libgl1 libegl1; do
+            sudo apt-get install -y -qq "$p" >/dev/null 2>&1 || true
+          done
+
+      - name: Download Chrome Headless Shell
+        run: npx remotion browser ensure
+
+      - name: Render video
+        shell: bash
+        run: |
+          set -euo pipefail
+          SCALE=1
+          OUT=out/subdemo_720p.mp4
+          if [ "${{ inputs.hd }}" = "true" ]; then
+            SCALE=1.5
+            OUT=out/subdemo_1080p.mp4
+          fi
+          echo "Rendering $OUT at scale $SCALE"
+          npx remotion render src/subdemo-entry.tsx SubDemo "$OUT" \
+            --codec=h264 \
+            --crf=18 \
+            --pixel-format=yuv420p \
+            --color-space=bt709 \
+            --gl=swangle \
+            --concurrency=2 \
+            --scale="$SCALE" \
+            --audio-bitrate=192k \
+            --timeout=120000 \
+            --overwrite
+          ls -lh out/
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: subdemo-video
+          path: out/*.mp4
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish to Releases (easy download from phone)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view video-latest >/dev/null 2>&1 || \
+            gh release create video-latest --title "Latest video" \
+              --notes "Auto-rendered by GitHub Actions. Download the MP4 below." --prerelease
+          gh release upload video-latest out/*.mp4 --clobber

@@ -1,0 +1,11 @@
+node_modules/
+out/
+.vercel/
+audio/
+input/
+script/
+scripts/
+.claude/
+*.log
+.DS_Store
+Thumbs.db
