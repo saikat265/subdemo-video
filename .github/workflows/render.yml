@@ -1,15 +1,6 @@
 name: Render video
 
 on:
-  push:
-    branches: [main, master]
-    paths:
-      - 'src/**'
-      - 'public/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'remotion.config.ts'
-      - '.github/workflows/render.yml'
   workflow_dispatch:
     inputs:
       hd:
@@ -19,10 +10,6 @@ on:
 
 permissions:
   contents: write
-
-concurrency:
-  group: render-video
-  cancel-in-progress: true
 
 jobs:
   render:
